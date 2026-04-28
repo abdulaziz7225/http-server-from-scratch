@@ -21,14 +21,14 @@ func main() {
 	}
 	defer listener.Close()
 
+	mux := http.NewServeMux()
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
 			slog.Error("Failed to accept new connection", "err", err)
+			continue 
 		}
 		slog.Info("Accepted new connection")
-		mux := http.NewServeMux()
-		http1.HandleConnection(conn, mux)
+		go http1.HandleConnection(conn, mux)
 	}
-
 }
