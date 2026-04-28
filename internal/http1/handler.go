@@ -5,11 +5,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+
+	"http_from_scratch/internal/http1/parser"
 )
 
 func HandleConnection(conn net.Conn, mux *http.ServeMux) {
 	defer conn.Close()
-	r, err := ParseRequest(bufio.NewReader(conn))
+	r, err := parser.ParseRequest(bufio.NewReader(conn))
 	if err != nil {
 		slog.Error(err.Error())
 	}

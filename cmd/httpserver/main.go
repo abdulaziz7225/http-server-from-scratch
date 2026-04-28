@@ -26,7 +26,7 @@ func main() {
 		conn, err := listener.Accept()
 		if err != nil {
 			slog.Error("Failed to accept new connection", "err", err)
-			continue 
+			continue
 		}
 		slog.Info("Accepted new connection")
 		go http1.HandleConnection(conn, mux)
