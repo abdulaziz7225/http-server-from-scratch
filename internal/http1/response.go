@@ -1,32 +1,53 @@
 package http1
 
 import (
+	"fmt"
+	"net"
 	"net/http"
-	"strconv"
+	"strings"
 )
 
 var _ http.ResponseWriter = &Response{}
 
 type Response struct {
-	header http.Header //TODO: Replace with own struct?
-	body   []byte
+	conn        net.Conn
+	header      http.Header
+	statusCode  int
+	headersSent bool
 }
 
-func NewResponse() *Response {
-	return &Response{http.Header{}, []byte{}}
+func NewResponse(conn net.Conn) *Response {
+	return &Response{
+		conn:       conn,
+		header:     http.Header{},
+		statusCode: http.StatusOK,
+	}
 }
 
 func (r *Response) Header() http.Header {
 	return r.header
 }
 
-func (r *Response) Write(data []byte) (int, error) {
-	r.WriteHeader(http.StatusOK)
-	r.body = append(r.body, data...)
-	// TODO: Send the response.
-	return len(r.body), nil
+func (r *Response) WriteHeader(statusCode int) {
+	if !r.headersSent {
+		r.statusCode = statusCode
+	}
 }
 
-func (r *Response) WriteHeader(statusCode int) {
-	r.header.Set("Status-Code", strconv.Itoa(statusCode))
+func (r *Response) Write(data []byte) (int, error) {
+	if !r.headersSent {
+		statusText := http.StatusText(r.statusCode)
+		statusLine := fmt.Sprintf("HTTP/1.1 %d %s\r\n", r.statusCode, statusText)
+		r.conn.Write([]byte(statusLine))
+
+		for key, values := range r.header {
+			headerLine := fmt.Sprintf("%s: %s\r\n", key, strings.Join(values, ","))
+			r.conn.Write([]byte(headerLine))
+		}
+
+		r.conn.Write([]byte("\r\n"))
+		r.headersSent = true
+	}
+
+	return r.conn.Write(data)
 }

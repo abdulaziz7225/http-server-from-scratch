@@ -11,11 +11,13 @@ import (
 
 func HandleConnection(conn net.Conn, mux *http.ServeMux) {
 	defer conn.Close()
+
 	r, err := parser.ParseRequest(bufio.NewReader(conn))
 	if err != nil {
 		slog.Error(err.Error())
+		return
 	}
-	w := NewResponse()
+	w := NewResponse(conn)
 
 	mux.ServeHTTP(w, r)
 }
