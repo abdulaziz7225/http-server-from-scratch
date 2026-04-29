@@ -15,6 +15,7 @@ func newTestMux() (*Handler, *http.ServeMux) {
 	mux.HandleFunc("GET /users", h.List)
 	mux.HandleFunc("POST /users", h.Create)
 	mux.HandleFunc("PUT /users/{id}", h.Update)
+	mux.HandleFunc("DELETE /users/{id}", h.Delete)
 	return h, mux
 }
 
@@ -107,6 +108,31 @@ func TestHandler_Update_NotFound(t *testing.T) {
 	_, mux := newTestMux()
 
 	rec := do(mux, "PUT", "/users/missing", `{"name":"x"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("got status %d, want 404", rec.Code)
+	}
+}
+
+func TestHandler_Delete_Success(t *testing.T) {
+	h, mux := newTestMux()
+	created := h.store.Create("alice")
+
+	rec := do(mux, "DELETE", "/users/"+created.ID, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("got status %d, want 204", rec.Code)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("got body %q, want empty", rec.Body.String())
+	}
+	if _, ok := h.store.Get(created.ID); ok {
+		t.Error("user still present after delete")
+	}
+}
+
+func TestHandler_Delete_NotFound(t *testing.T) {
+	_, mux := newTestMux()
+
+	rec := do(mux, "DELETE", "/users/missing", "")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("got status %d, want 404", rec.Code)
 	}

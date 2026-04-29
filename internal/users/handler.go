@@ -49,6 +49,20 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		http.Error(w, "id is required", http.StatusBadRequest)
+		return
+	}
+
+	if !h.store.Delete(id) {
+		http.NotFound(w, r)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func decodeUser(w http.ResponseWriter, r *http.Request) (userInput, bool) {
 	var in userInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {

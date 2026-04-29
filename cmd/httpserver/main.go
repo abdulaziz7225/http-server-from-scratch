@@ -52,6 +52,7 @@ func main() {
 	mux.HandleFunc("GET /users", userHandler.List)
 	mux.HandleFunc("POST /users", userHandler.Create)
 	mux.HandleFunc("PUT /users/{id}", userHandler.Update)
+	mux.HandleFunc("DELETE /users/{id}", userHandler.Delete)
 
 	for {
 		conn, err := listener.Accept()

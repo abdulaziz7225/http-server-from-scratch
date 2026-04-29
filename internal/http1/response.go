@@ -29,25 +29,29 @@ func (r *Response) Header() http.Header {
 }
 
 func (r *Response) WriteHeader(statusCode int) {
-	if !r.headersSent {
-		r.statusCode = statusCode
+	if r.headersSent {
+		return
 	}
+	r.statusCode = statusCode
+	r.flushHeaders()
 }
 
 func (r *Response) Write(data []byte) (int, error) {
 	if !r.headersSent {
-		statusText := http.StatusText(r.statusCode)
-		statusLine := fmt.Sprintf("HTTP/1.1 %d %s\r\n", r.statusCode, statusText)
-		r.conn.Write([]byte(statusLine))
+		r.flushHeaders()
+	}
+	return r.conn.Write(data)
+}
 
-		for key, values := range r.header {
-			headerLine := fmt.Sprintf("%s: %s\r\n", key, strings.Join(values, ","))
-			r.conn.Write([]byte(headerLine))
-		}
+func (r *Response) flushHeaders() {
+	statusLine := fmt.Sprintf("HTTP/1.1 %d %s\r\n", r.statusCode, http.StatusText(r.statusCode))
+	r.conn.Write([]byte(statusLine))
 
-		r.conn.Write([]byte("\r\n"))
-		r.headersSent = true
+	for key, values := range r.header {
+		headerLine := fmt.Sprintf("%s: %s\r\n", key, strings.Join(values, ","))
+		r.conn.Write([]byte(headerLine))
 	}
 
-	return r.conn.Write(data)
+	r.conn.Write([]byte("\r\n"))
+	r.headersSent = true
 }

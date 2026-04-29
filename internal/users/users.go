@@ -63,3 +63,14 @@ func (s *Store) Update(id, name string) (User, bool) {
 	s.users[id] = u
 	return u, true
 }
+
+func (s *Store) Delete(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[id]; !ok {
+		return false
+	}
+	delete(s.users, id)
+	return true
+}

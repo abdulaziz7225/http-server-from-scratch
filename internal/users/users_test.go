@@ -47,6 +47,21 @@ func TestStore_Update(t *testing.T) {
 	}
 }
 
+func TestStore_Delete(t *testing.T) {
+	s := NewStore()
+	created := s.Create("alice")
+
+	if !s.Delete(created.ID) {
+		t.Fatal("delete of existing user returned false")
+	}
+	if _, ok := s.Get(created.ID); ok {
+		t.Error("user still present after delete")
+	}
+	if s.Delete(created.ID) {
+		t.Error("delete of missing user returned true")
+	}
+}
+
 func TestStore_ConcurrentCreate(t *testing.T) {
 	s := NewStore()
 
