@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"http_from_scratch/internal/http1"
+	"http_from_scratch/internal/users"
 	"log"
 	"log/slog"
 	"net"
@@ -43,9 +44,14 @@ func main() {
 	}
 	defer listener.Close()
 
+	userHandler := users.NewHandler(users.NewStore())
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", health)
 	mux.HandleFunc("/metrics", metrics)
+	mux.HandleFunc("GET /users", userHandler.List)
+	mux.HandleFunc("POST /users", userHandler.Create)
+	mux.HandleFunc("PUT /users/{id}", userHandler.Update)
 
 	for {
 		conn, err := listener.Accept()
