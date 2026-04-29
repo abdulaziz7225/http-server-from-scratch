@@ -1,15 +1,37 @@
 package main
 
 import (
+	"encoding/json"
 	"http_from_scratch/internal/http1"
 	"log"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"runtime"
+	"time"
 )
 
 const addr = ":8080"
+
+var startTime = time.Now()
+
+func health(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func metrics(w http.ResponseWriter, r *http.Request) {
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"uptime_seconds": int64(time.Since(startTime).Seconds()),
+		"goroutines":     runtime.NumGoroutine(),
+		"alloc_bytes":    mem.Alloc,
+	})
+}
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile | log.Ltime)
@@ -22,6 +44,9 @@ func main() {
 	defer listener.Close()
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/health", health)
+	mux.HandleFunc("/metrics", metrics)
+
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
