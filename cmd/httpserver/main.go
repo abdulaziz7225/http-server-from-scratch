@@ -24,12 +24,19 @@ import (
 
 const (
 	addr            = ":8443"
+	metricsAddr     = ":9090"
 	shutdownTimeout = 10 * time.Second
 )
 
 func health(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func metricsMux() *http.ServeMux {
+	m := http.NewServeMux()
+	m.Handle("/metrics", promhttp.Handler())
+	return m
 }
 
 func main() {
@@ -81,6 +88,19 @@ func main() {
 		_ = listener.Close()
 	}()
 
+	// Plaintext metrics listener for Prometheus to scrape, separate from the
+	// TLS port so scrape jobs don't need to skip cert verification.
+	metricsServer := &http.Server{
+		Addr:    metricsAddr,
+		Handler: metricsMux(),
+	}
+	go func() {
+		slog.Info("metrics listener", "addr", metricsAddr)
+		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("metrics listener", "err", err)
+		}
+	}()
+
 	slog.Info("listening for HTTPS connections", "addr", addr)
 
 	var inFlight sync.WaitGroup
@@ -103,6 +123,10 @@ func main() {
 	// Drain in-flight requests with a timeout, then flush the tracer.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+
+	if err := metricsServer.Shutdown(shutdownCtx); err != nil {
+		slog.Error("shutdown metrics listener", "err", err)
+	}
 
 	done := make(chan struct{})
 	go func() {

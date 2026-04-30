@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: httpserver
+    static_configs:
+      # Reach the app running on the host machine. host.docker.internal is
+      # mapped via extra_hosts in docker-compose.yml so this works on Linux.
+      - targets: ["host.docker.internal:9090"]

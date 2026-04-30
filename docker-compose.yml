@@ -1,0 +1,46 @@
+# Local observability stack. The httpserver itself stays on the host (run via
+# `go run ./cmd/httpserver`); these containers receive its telemetry.
+#
+# Bring up:    docker compose up -d
+# Tear down:   docker compose down
+#
+# Then run the app with the OTLP endpoint env var set so traces flow to Jaeger
+# instead of stdout:
+#   OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317 go run ./cmd/httpserver
+#
+# UIs:
+#   Grafana:    http://localhost:3002  (anonymous admin enabled — metrics dashboards)
+#   Prometheus: http://localhost:9091  (host port; 9090 is the app's metrics)
+#   Jaeger:     http://localhost:16686 (trace UI — search, span tree, attributes)
+
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "16686:16686" # Jaeger UI
+      - "4317:4317"   # OTLP gRPC (what the app sends to)
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3002:3000"
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+      - jaeger
