@@ -1,0 +1,9 @@
+### system endpoints (health, metrics)
+
+@host = https://localhost:8443
+
+### Health
+GET {{host}}/health
+
+### Metrics
+GET {{host}}/metrics

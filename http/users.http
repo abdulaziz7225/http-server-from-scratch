@@ -1,0 +1,61 @@
+### user CRUD
+
+@host = https://localhost:8443
+@userId = 1
+
+### List all users
+GET {{host}}/users
+
+### Create user (Abdulaziz)
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "name": "Abdulaziz"
+}
+
+### Create user (Konstantin)
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "name": "Konstantin"
+}
+
+### Update user
+PUT {{host}}/users/{{userId}}
+Content-Type: application/json
+
+{
+  "name": "Marcel"
+}
+
+### Delete user
+DELETE {{host}}/users/{{userId}}
+
+### --- error cases ---
+
+### Invalid JSON → 400
+POST {{host}}/users
+Content-Type: application/json
+
+not json
+
+### Empty name → 400
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "name": ""
+}
+
+### Update missing user → 404
+PUT {{host}}/users/999
+Content-Type: application/json
+
+{
+  "name": "x"
+}
+
+### Delete missing user → 404
+DELETE {{host}}/users/999
