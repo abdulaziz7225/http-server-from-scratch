@@ -65,9 +65,14 @@ A docker-compose stack (Prometheus + Grafana + Jaeger) is provided for browser-b
 ```bash
 docker compose up -d                                                # start the stack
 OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317 go run ./cmd/httpserver  # send traces to Jaeger
-# generate traffic, then open:
-#   http://localhost:3002   Grafana (datasources pre-provisioned)
-#   http://localhost:16686  Jaeger UI
-#   http://localhost:9091   Prometheus query UI
+```
+
+Generate traffic, then open from browser:
+
+- Grafana (datasources pre-provisioned): [http://localhost:3002](http://localhost:3002)
+- Jaeger UI: [http://localhost:16686](http://localhost:16686)
+- Prometheus query UI: [http://localhost:9091](http://localhost:9091)
+
+```bash
 docker compose down                                                  # tear down
 ```
