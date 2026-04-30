@@ -1,45 +1,52 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
-	"http_from_scratch/internal/http1"
-	"http_from_scratch/internal/users"
-	"log"
+	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
-	"runtime"
+	"os/signal"
+	"sync"
+	"syscall"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"http_from_scratch/internal/http1"
+	"http_from_scratch/internal/middleware"
+	"http_from_scratch/internal/observability"
+	"http_from_scratch/internal/users"
 )
 
-const addr = ":8443"
-
-var startTime = time.Now()
+const (
+	addr            = ":8443"
+	shutdownTimeout = 10 * time.Second
+)
 
 func health(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
-}
-
-func metrics(w http.ResponseWriter, r *http.Request) {
-	var mem runtime.MemStats
-	runtime.ReadMemStats(&mem)
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"uptime_seconds": int64(time.Since(startTime).Seconds()),
-		"goroutines":     runtime.NumGoroutine(),
-		"alloc_bytes":    mem.Alloc,
-	})
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
 func main() {
-	log.SetFlags(log.LstdFlags | log.Lshortfile | log.Ltime)
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	shutdownTracer, err := observability.InitTracer(ctx, "httpserver")
+	if err != nil {
+		slog.Error("init tracer", "err", err)
+		os.Exit(1)
+	}
 
 	cert, err := selfSignedCert()
 	if err != nil {
-		slog.Error("Failed to generate self-signed certificate", "err", err)
+		slog.Error("generate self-signed certificate", "err", err)
 		os.Exit(1)
 	}
 
@@ -48,30 +55,69 @@ func main() {
 		MinVersion:   tls.VersionTLS12,
 	})
 	if err != nil {
-		slog.Error("Failed to listen for new TLS connections", "err", err)
+		slog.Error("listen for TLS connections", "err", err)
 		os.Exit(1)
 	}
-	defer listener.Close()
-
-	slog.Info("Listening for HTTPS connections", "addr", addr)
 
 	userHandler := users.NewHandler(users.NewStore())
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", health)
-	mux.HandleFunc("/metrics", metrics)
+	mux.Handle("/metrics", promhttp.Handler())
 	mux.HandleFunc("GET /users", userHandler.List)
 	mux.HandleFunc("POST /users", userHandler.Create)
 	mux.HandleFunc("PUT /users/{id}", userHandler.Update)
 	mux.HandleFunc("DELETE /users/{id}", userHandler.Delete)
 
+	var handler http.Handler = mux
+	handler = middleware.Metrics(handler)
+	handler = middleware.Logging(handler)
+	handler = middleware.Tracing(handler)
+
+	// On signal, close the listener so Accept returns net.ErrClosed and the loop exits.
+	go func() {
+		<-ctx.Done()
+		slog.Info("shutdown signal received, closing listener")
+		_ = listener.Close()
+	}()
+
+	slog.Info("listening for HTTPS connections", "addr", addr)
+
+	var inFlight sync.WaitGroup
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
-			slog.Error("Failed to accept new connection", "err", err)
+			if errors.Is(err, net.ErrClosed) {
+				break
+			}
+			slog.Error("accept connection", "err", err)
 			continue
 		}
-		slog.Info("Accepted new connection")
-		go http1.HandleConnection(conn, mux)
+		inFlight.Add(1)
+		go func() {
+			defer inFlight.Done()
+			http1.HandleConnection(conn, handler)
+		}()
 	}
+
+	// Drain in-flight requests with a timeout, then flush the tracer.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	done := make(chan struct{})
+	go func() {
+		inFlight.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		slog.Info("in-flight requests drained")
+	case <-shutdownCtx.Done():
+		slog.Warn("shutdown timeout reached, abandoning in-flight requests")
+	}
+
+	if err := shutdownTracer(shutdownCtx); err != nil {
+		slog.Error("shutdown tracer", "err", err)
+	}
+	slog.Info("shutdown complete")
 }

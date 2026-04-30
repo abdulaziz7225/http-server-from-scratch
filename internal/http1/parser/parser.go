@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -26,11 +25,7 @@ func ParseRequest(reader *bufio.Reader) (*http.Request, error) {
 		return nil, err
 	}
 
-	slog.Info("Method: " + req.Method)
-	slog.Info("URL: " + req.URL.String())
-	slog.Info("User-Agent: " + req.Header.Get("User-Agent"))
-
-	return req, err
+	return req, nil
 }
 
 func parseRequestLine(reader *bufio.Reader) (*http.Request, error) {
