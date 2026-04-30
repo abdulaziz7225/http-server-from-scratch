@@ -4,28 +4,23 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"http_from_scratch/internal/http1"
 	"http_from_scratch/internal/middleware"
 	"http_from_scratch/internal/observability"
 	"http_from_scratch/internal/users"
 )
 
 const (
-	addr            = ":8443"
-	metricsAddr     = ":9090"
-	shutdownTimeout = 10 * time.Second
+	addr        = ":8443"
+	metricsAddr = ":9090"
 )
 
 func health(w http.ResponseWriter, r *http.Request) {
@@ -81,66 +76,14 @@ func main() {
 	handler = middleware.Logging(handler)
 	handler = middleware.Tracing(handler)
 
-	// On signal, close the listener so Accept returns net.ErrClosed and the loop exits.
-	go func() {
-		<-ctx.Done()
-		slog.Info("shutdown signal received, closing listener")
-		_ = listener.Close()
-	}()
-
-	// Plaintext metrics listener for Prometheus to scrape, separate from the
-	// TLS port so scrape jobs don't need to skip cert verification.
-	metricsServer := &http.Server{
-		Addr:    metricsAddr,
-		Handler: metricsMux(),
-	}
-	go func() {
-		slog.Info("metrics listener", "addr", metricsAddr)
-		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("metrics listener", "err", err)
-		}
-	}()
+	metricsServer := &http.Server{Addr: metricsAddr, Handler: metricsMux()}
 
 	slog.Info("listening for HTTPS connections", "addr", addr)
+	serve(ctx, listener, metricsServer, handler)
 
-	var inFlight sync.WaitGroup
-	for {
-		conn, err := listener.Accept()
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				break
-			}
-			slog.Error("accept connection", "err", err)
-			continue
-		}
-		inFlight.Add(1)
-		go func() {
-			defer inFlight.Done()
-			http1.HandleConnection(conn, handler)
-		}()
-	}
-
-	// Drain in-flight requests with a timeout, then flush the tracer.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-
-	if err := metricsServer.Shutdown(shutdownCtx); err != nil {
-		slog.Error("shutdown metrics listener", "err", err)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		inFlight.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		slog.Info("in-flight requests drained")
-	case <-shutdownCtx.Done():
-		slog.Warn("shutdown timeout reached, abandoning in-flight requests")
-	}
-
-	if err := shutdownTracer(shutdownCtx); err != nil {
+	if err := shutdownTracer(flushCtx); err != nil {
 		slog.Error("shutdown tracer", "err", err)
 	}
 	slog.Info("shutdown complete")
