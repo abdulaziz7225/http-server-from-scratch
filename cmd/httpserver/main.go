@@ -1,19 +1,19 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"http_from_scratch/internal/http1"
 	"http_from_scratch/internal/users"
 	"log"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"runtime"
 	"time"
 )
 
-const addr = ":8080"
+const addr = ":8443"
 
 var startTime = time.Now()
 
@@ -37,12 +37,23 @@ func metrics(w http.ResponseWriter, r *http.Request) {
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile | log.Ltime)
 
-	listener, err := net.Listen("tcp", addr)
+	cert, err := selfSignedCert()
 	if err != nil {
-		slog.Error("Failed to listen for new tcp connections", "err", err)
+		slog.Error("Failed to generate self-signed certificate", "err", err)
+		os.Exit(1)
+	}
+
+	listener, err := tls.Listen("tcp", addr, &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+	})
+	if err != nil {
+		slog.Error("Failed to listen for new TLS connections", "err", err)
 		os.Exit(1)
 	}
 	defer listener.Close()
+
+	slog.Info("Listening for HTTPS connections", "addr", addr)
 
 	userHandler := users.NewHandler(users.NewStore())
 
